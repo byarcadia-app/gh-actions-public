@@ -33,7 +33,9 @@ One job: checkout, an optional [TruffleHog](https://github.com/trufflesecurity/t
 
 pnpm's version comes from `packageManager` in the caller's `package.json`.
 
-On `pull_request` the scan reads the commits between the pull request's base and head. A `workflow_dispatch` run names no pull request, so there the scan starts where the branch left the default branch.
+On `pull_request` the scan reads every commit between the pull request's base and head. A `workflow_dispatch` run names no pull request, so there the base is where the branch left the default branch.
+
+TruffleHog reads commits newest first, by commit date, down to the branch's oldest one. After a merge of the default branch into the branch, commits of the default branch dated in between are read too, and a verified secret in one of them fails the scan. TruffleHog reads no diff of a merge commit, so it misses a secret that only a conflict resolution adds.
 
 ### Usage
 

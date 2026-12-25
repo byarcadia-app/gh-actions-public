@@ -31,6 +31,7 @@ gh-actions-public/
 │       └── sync-skill-to-hub.yaml    # Reusable: push skill from source repo → hub PR
 ├── test/
 │   ├── acknowledgements.test.mjs    # The commit step and the scan of the Gate it dispatches
+│   ├── quality-gate-scan.test.mjs   # The commits the Gate's scan reads
 │   ├── secrets-scan.test.mjs        # The scan steps of the PR and push scans
 │   └── workflow-step.mjs            # Reads a step out of a workflow and runs its script
 ├── .gitignore
@@ -43,7 +44,7 @@ gh-actions-public/
 
 ### Gate
 
-- **quality-gate** — One job, so a pull request bills one: checkout, an optional TruffleHog scan of the branch's commits ahead of `pnpm install`, on `pull_request` and `workflow_dispatch` (needs `fetch-depth: 0`; the tree is mounted read-only, and a scan that cannot read the repository fails the step), pnpm from `packageManager`, Node, `pnpm install --frozen-lockfile`, then the caller's `run`. Inputs: `node-version`, `run`, `fetch-depth`, `timeout-minutes`, `secrets-scan`, `trufflehog-version`. Caller sets `on:`, concurrency, permissions and the job `if`. Released by a `vX.Y.Z` tag on `main`; a change that breaks a caller is a new major.
+- **quality-gate** — One job, so a pull request bills one: checkout, an optional TruffleHog scan of the branch's commits ahead of `pnpm install`, on `pull_request` and `workflow_dispatch` (needs `fetch-depth: 0`; the tree is mounted read-only, and a scan that cannot read the repository fails the step; `--since-commit` is the commit after the branch's oldest in `git log` order, not the merge base, so a commit older than a merge of `main` is read, along with commits of `main` in between), pnpm from `packageManager`, Node, `pnpm install --frozen-lockfile`, then the caller's `run`. Inputs: `node-version`, `run`, `fetch-depth`, `timeout-minutes`, `secrets-scan`, `trufflehog-version`. Caller sets `on:`, concurrency, permissions and the job `if`. Released by a `vX.Y.Z` tag on `main`; a change that breaks a caller is a new major.
 
 ### Acknowledgements
 
