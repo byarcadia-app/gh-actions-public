@@ -53,6 +53,12 @@ test("the push scan reads the commits since the previous tip", (t) => {
   );
 });
 
+test("the PR scan reads the commits of the pull request", (t) => {
+  const { calls } = scan(t, PR_GATE, { extraArgs: "--concurrency=1" });
+
+  assert.equal(calls[0], "git file://. --only-verified --max-depth=2 --fail --no-update --concurrency=1");
+});
+
 test("the push and PR scans pass a clean log", (t) => {
   for (const step of GATES) {
     const { status, output } = scan(t, step);
