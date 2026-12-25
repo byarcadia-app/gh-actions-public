@@ -168,7 +168,7 @@ jobs:
 
 ## secrets-scan-on-push
 
-Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) on push to scan only new commits (using `--since-commit`). Fails if any verified secrets are found, or if TruffleHog cannot read the pushed commits, as after a force push or on the first push of a branch. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out.
+Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) on push to scan only new commits (using `--since-commit`). The first push of a branch or tag has no previous commit, so it scans the whole history of what was pushed (`--branch=HEAD`). Fails if any verified secrets are found, or if TruffleHog cannot read the pushed commits, as after a force push. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out. It also leaves out `--branch`, which a first push passes and TruffleHog refuses twice.
 
 ### Inputs
 
