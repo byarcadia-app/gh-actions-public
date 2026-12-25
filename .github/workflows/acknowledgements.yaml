@@ -1,0 +1,181 @@
+name: Acknowledgements
+
+# A dependency bump changes files a Consumer App's Gate holds to node_modules: the licence list,
+# `skills-lock.json` and the stack's skills. This writes them on a bump's pull request, commits them
+# to its branch and runs the app's Gate on that commit. The caller keeps its own `on:`, `concurrency`
+# and the job-level `if` that picks Dependabot's npm pull requests, and grants the job the
+# permissions `commit` asks for.
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: "Exact Node version for actions/setup-node"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the list, the lock and the skills
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The bumped packages run here, with a read-only token and no credentials on disk.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # No `version:` input: the action reads `packageManager` from package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # `CI` keeps the app's `prepare` from running the sync: `Write the skills` runs it.
+      - run: pnpm install --frozen-lockfile
+
+      - name: Write the list
+        run: pnpm acknowledgements
+
+      - name: Write the skills
+        run: pnpm skills:sync
+
+      # A zipped artifact drops the executable bit, so the stack's skills travel as a tar.
+      - name: Pack the stack's skills
+        run: |
+          jq --raw-output0 '.skills | to_entries[] | select(.value.via != null and .value.sourceType != "node_modules") | .key' skills-lock.json > "$RUNNER_TEMP/stack-skills"
+          tar --create --file stack-skills.tar --directory .agents/skills --null --files-from "$RUNNER_TEMP/stack-skills"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bump-files
+          path: |
+            assets/acknowledgements/licences.json
+            skills-lock.json
+            stack-skills.tar
+          retention-days: 1
+
+  commit:
+    name: Commit the list, the lock and the skills
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The write token never meets a dependency: this job installs and runs none.
+    permissions:
+      contents: write # push the commit
+      actions: write # dispatch the Gate
+      statuses: write # report the Gate on the commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      # Outside the checkout: the bumped packages wrote this artifact, so the next step takes only
+      # what the sync and the list own from it.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bump-files
+          path: ${{ runner.temp }}/bump-files
+
+      - name: Take the list, the lock and the stack's skills
+        shell: bash
+        run: |
+          built="$RUNNER_TEMP/bump-files"
+          # A plain file each: `cp` follows a link, which could point at the checkout's credentials.
+          for file in assets/acknowledgements/licences.json skills-lock.json stack-skills.tar; do
+            if [ ! -f "$built/$file" ] || [ -L "$built/$file" ]; then
+              echo "::error::The build job's artifact holds no plain file $file."
+              exit 1
+            fi
+          done
+          # The sync owns only the entries it links from node_modules or `via` a Package.
+          others='.skills |= with_entries(select(.value.sourceType != "node_modules" and .value.via == null))'
+          if [ "$(jq -S "$others" skills-lock.json)" != "$(jq -S "$others" "$built/skills-lock.json")" ]; then
+            echo "::error::The build job's skills-lock.json changes a part of the lock the sync does not own."
+            exit 1
+          fi
+          # The stack's skills are the entries fetched `via` a Package, before the bump and after it.
+          # A plain name each, so `.agents/skills/<name>` is one folder.
+          stack='.skills | to_entries[] | select(.value.via != null and .value.sourceType != "node_modules") | .key'
+          jq --raw-output0 "$stack" skills-lock.json > "$RUNNER_TEMP/before"
+          jq --raw-output0 "$stack" "$built/skills-lock.json" > "$RUNNER_TEMP/after"
+          mapfile -d '' -t before < "$RUNNER_TEMP/before"
+          mapfile -d '' -t after < "$RUNNER_TEMP/after"
+          for name in "${before[@]}" "${after[@]}"; do
+            if [[ ! "$name" =~ ^[a-z0-9_-][a-z0-9._-]*$ || "$name" == byarcadia-app-* ]]; then
+              echo "::error::The lock names a stack skill \"$name\" that is not a plain skill name."
+              exit 1
+            fi
+          done
+          # Plain files and folders only, none from `/` or through `..`, and no git file, which would
+          # change how `git add` reads the files beside it.
+          tarball="$built/stack-skills.tar"
+          listing=$(tar --list --verbose --file "$tarball")
+          if [ -n "$listing" ] && grep --quiet --invert-match '^[-d]' <<< "$listing"; then
+            echo "::error::The build job's stack-skills.tar holds an entry that is no plain file or folder."
+            exit 1
+          fi
+          members=$(tar --list --file "$tarball")
+          if grep --quiet --extended-regexp '^/|(^|/)\.\.(/|$)|(^|/)\.git(attributes|modules)?(/|$)' <<< "$members"; then
+            echo "::error::The build job's stack-skills.tar names an entry outside its folders, or a git file."
+            exit 1
+          fi
+          # Only the folders the bump's lock names come out of the tar.
+          skills="$RUNNER_TEMP/stack-skills"
+          mkdir "$skills"
+          if [ "${#after[@]}" -gt 0 ]; then
+            tar --extract --file "$tarball" --directory "$skills" --no-same-owner -- "${after[@]}"
+          fi
+          for name in "${before[@]}" "${after[@]}"; do
+            rm -rf ".agents/skills/$name" ".claude/skills/$name"
+          done
+          for name in "${after[@]}"; do
+            cp -R "$skills/$name" ".agents/skills/$name"
+            ln -s "../../.agents/skills/$name" ".claude/skills/$name"
+          done
+          cp "$built/assets/acknowledgements/licences.json" assets/acknowledgements/licences.json
+          cp "$built/skills-lock.json" skills-lock.json
+
+      # A `GITHUB_TOKEN` push starts runs that wait for approval, so the commit carries `[skip ci]` and
+      # the Gate is dispatched on the new head. The push fails when the branch has moved.
+      - name: Commit, push and run the Gate
+        env:
+          BRANCH: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git add --all -- assets/acknowledgements/licences.json skills-lock.json .agents/skills .claude/skills
+          if git diff --cached --quiet; then
+            echo "The list, the lock and the stack's skills match node_modules."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --message "chore(deps): write the acknowledgements list and the skills for the bump" --message "[skip ci]"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          sha=$(git rev-parse HEAD)
+          # Best effort: a failed status call never stops the dispatch.
+          report() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state="$1" -f description="$2" \
+              -f context="Quality gate / Check" -f target_url="$RUN_URL" > /dev/null \
+              || echo "::warning::Writing the $1 status on $sha failed: gh printed its error above."
+          }
+          report pending "The Gate is dispatched on the bump files' commit."
+          # A rerun of this job builds on the old head, so its push fails: the dispatch retries here.
+          for attempt in 1 2 3; do
+            if gh workflow run quality-gate.yaml --ref "$BRANCH"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "::error::Dispatching the Gate failed: run quality-gate.yaml on $BRANCH by hand."
+          report failure "Dispatching the Gate failed: run quality-gate.yaml on the branch by hand."
+          exit 1
