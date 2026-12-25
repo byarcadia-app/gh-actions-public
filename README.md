@@ -18,7 +18,7 @@ This is the public counterpart to [`gh-actions`](https://github.com/byarcadia-ap
 
 ## quality-gate
 
-One job: checkout, an optional [TruffleHog](https://github.com/trufflesecurity/trufflehog) scan of the pull request's commits, pnpm and Node, `pnpm install --frozen-lockfile`, then the caller's commands. GitHub bills each job by the minute, rounded up, so a scan inside the gate's job costs no extra minute, where its own job costs at least one. A verified secret fails the job before any dependency is installed.
+One job: checkout, an optional [TruffleHog](https://github.com/trufflesecurity/trufflehog) scan of the branch's commits, pnpm and Node, `pnpm install --frozen-lockfile`, then the caller's commands. GitHub bills each job by the minute, rounded up, so a scan inside the gate's job costs no extra minute, where its own job costs at least one. A verified secret fails the job before any dependency is installed.
 
 ### Inputs
 
@@ -28,10 +28,12 @@ One job: checkout, an optional [TruffleHog](https://github.com/trufflesecurity/t
 | `run` | The commands the gate runs after `pnpm install`, as one bash script | no | `pnpm check` |
 | `fetch-depth` | Commits to fetch; `0` fetches the whole history | no | `1` |
 | `timeout-minutes` | Minutes after which the job fails | no | `10` |
-| `secrets-scan` | Scan the pull request's commits before `pnpm install`; needs `fetch-depth: 0` | no | `false` |
+| `secrets-scan` | Scan the branch's commits before `pnpm install`, on `pull_request` and `workflow_dispatch`; needs `fetch-depth: 0` | no | `false` |
 | `trufflehog-version` | TruffleHog container image tag | no | `3.88.28` |
 
 pnpm's version comes from `packageManager` in the caller's `package.json`.
+
+On `pull_request` the scan reads the commits between the pull request's base and head. A `workflow_dispatch` run names no pull request, so there the scan starts where the branch left the default branch.
 
 ### Usage
 
@@ -72,7 +74,7 @@ jobs:
 
 For a Consumer App, an app built on [`foundation`](https://github.com/byarcadia-app/foundation). A dependency bump changes files the app's gate holds to `node_modules`: the licence list, `skills-lock.json` and the skills a Package pins. On a Dependabot npm pull request this writes them, commits them to the branch and runs the app's gate on that commit. When they already match, it commits nothing.
 
-Two jobs keep the write token away from the bumped packages. The first installs and runs them with a read-only token. The second installs nothing: it takes the files from the first, checks that they hold only what the bump may change, then commits, pushes and dispatches the gate.
+Two jobs keep the write token away from the bumped packages. The first installs and runs them with a read-only token. The second installs nothing: it takes the files from the first, checks that they hold only what the bump may change, then commits, pushes and dispatches the gate. It pushes only while the branch stands at the commit the files were built from: when the branch has moved or was deleted, the job fails and the branch stays as it is.
 
 ### Inputs
 
@@ -95,7 +97,7 @@ The calling job grants these, since a called workflow cannot raise what its call
 ### What the app holds
 
 - The scripts `acknowledgements`, which writes `assets/acknowledgements/licences.json`, and `skills:sync`, which writes `skills-lock.json`, `.agents/skills/` and `.claude/skills/`.
-- A `quality-gate.yaml` workflow with a `workflow_dispatch` trigger, which reports its verdict on the commit as the `Quality gate / Check` status.
+- A `quality-gate.yaml` workflow with a `workflow_dispatch` trigger, which reports its verdict on the commit as the `Quality gate / Check` status. To scan the commit for secrets, it calls [quality-gate](#quality-gate) at the same release as this workflow, with `secrets-scan: true` and `fetch-depth: 0`.
 - A squash message that leaves out the commit messages, the repository's `squash_merge_commit_message` set to `PR_BODY` or `BLANK`. The commit this workflow writes carries `[skip ci]`; with `COMMIT_MESSAGES` the squash merge carries it to `main`, where it starts no push workflow, a secrets scan included.
 
 ### Usage

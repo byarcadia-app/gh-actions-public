@@ -143,22 +143,29 @@ jobs:
           cp "$built/skills-lock.json" skills-lock.json
 
       # A `GITHUB_TOKEN` push starts runs that wait for approval, so the commit carries `[skip ci]` and
-      # the Gate is dispatched on the new head. The push fails when the branch has moved.
+      # the Gate is dispatched on the new head. The lease fails the push when the branch has moved, or
+      # was deleted: a plain push would create it again.
       - name: Commit, push and run the Gate
         env:
           BRANCH: ${{ github.head_ref }}
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          git add --all -- assets/acknowledgements/licences.json skills-lock.json .agents/skills .claude/skills
+          # `--force`: a skill's own `.gitignore` would leave files out. The checkout is fresh, so the
+          # folders hold what is tracked and what the step above took, nothing else.
+          git add --all --force -- assets/acknowledgements/licences.json skills-lock.json .agents/skills .claude/skills
           if git diff --cached --quiet; then
             echo "The list, the lock and the stack's skills match node_modules."
             exit 0
           fi
+          built_from=$(git rev-parse HEAD)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit --message "chore(deps): write the acknowledgements list and the skills for the bump" --message "[skip ci]"
-          git push origin "HEAD:refs/heads/$BRANCH"
+          if ! git push --force-with-lease="refs/heads/$BRANCH:$built_from" origin "HEAD:refs/heads/$BRANCH"; then
+            echo "::error::Pushing to $BRANCH failed: git printed its error above. \"stale info\" means the branch moved or was deleted after this run started."
+            exit 1
+          fi
           sha=$(git rev-parse HEAD)
           # Best effort: a failed status call never stops the dispatch.
           report() {
