@@ -98,7 +98,7 @@ The calling job grants these, since a called workflow cannot raise what its call
 
 - The scripts `acknowledgements`, which writes `assets/acknowledgements/licences.json`, and `skills:sync`, which writes `skills-lock.json`, `.agents/skills/` and `.claude/skills/`.
 - A `quality-gate.yaml` workflow with a `workflow_dispatch` trigger, which reports its verdict on the commit as the `Quality gate / Check` status. To scan the commit for secrets, it calls [quality-gate](#quality-gate) at the same release as this workflow, with `secrets-scan: true` and `fetch-depth: 0`.
-- A squash message that leaves out the commit messages, the repository's `squash_merge_commit_message` set to `PR_BODY` or `BLANK`. The commit this workflow writes carries `[skip ci]`; with `COMMIT_MESSAGES` the squash merge carries it to `main`, where it starts no push workflow, a secrets scan included.
+> **Note** for a repository whose push workflows must run after every merge: the commit this workflow writes carries `[skip ci]`. With the repository's `squash_merge_commit_message` set to `COMMIT_MESSAGES`, the squash merge takes it to `main`, where no push workflow starts, a secrets scan included. `PR_BODY` or `BLANK` prevents that.
 
 ### Usage
 
