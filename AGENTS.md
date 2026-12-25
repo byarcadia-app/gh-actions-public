@@ -31,6 +31,7 @@ gh-actions-public/
 │       └── sync-skill-to-hub.yaml    # Reusable: push skill from source repo → hub PR
 ├── test/
 │   ├── acknowledgements.test.mjs    # The commit step and the scan of the Gate it dispatches
+│   ├── secrets-scan.test.mjs        # The scan steps of the PR and push scans
 │   └── workflow-step.mjs            # Reads a step out of a workflow and runs its script
 ├── .gitignore
 ├── CLAUDE.md
@@ -50,8 +51,8 @@ gh-actions-public/
 
 ### Security
 
-- **secrets-scan-on-pr** — Runs TruffleHog container against PR commits. Two-pass: first generates GitHub annotations, second fails on verified secrets. Inputs: `trufflehog-version`, `extra-args`. Caller sets concurrency.
-- **secrets-scan-on-push** — Runs TruffleHog on push using `--since-commit`. Single-pass. Same inputs as PR variant.
+- **secrets-scan-on-pr** — Runs TruffleHog container against PR commits. Two-pass: first generates GitHub annotations, second fails on verified secrets. Both run the image's TruffleHog (`--no-update`). Inputs: `trufflehog-version`, `extra-args`. Caller sets concurrency.
+- **secrets-scan-on-push** — Runs TruffleHog on push using `--since-commit`. Single-pass, with `--no-update`. A verified secret fails it, and so do commits TruffleHog cannot read, which it reports only in its log. Same inputs as PR variant.
 
 ### Skill sync
 
@@ -61,7 +62,7 @@ gh-actions-public/
 
 - **ci-actionlint** — Internal CI for this repo. Runs `actionlint` via Docker on PRs and pushes to main. Ignores SC2086 and SC2129 shellcheck warnings.
 - **ci-secrets-scan** — Internal CI for this repo. Calls `secrets-scan-on-pr` on PRs and `secrets-scan-on-push` on pushes to main, so a change to a scan, or an action bump inside its TruffleHog container, runs here before the callers at `@main` pick it up.
-- **ci-test** — Internal CI for this repo. Runs `test/`, which reads a step's `if`, `env` and script out of the workflow file and runs it against a local git remote, with `gh`, `docker` and `sleep` stubbed. No dependency: Node's own test runner.
+- **ci-test** — Internal CI for this repo. Runs `test/`, which reads a step's `if`, `env` and script out of the workflow file and runs it against a local git remote, with `gh`, `docker`, `sleep` and `trufflehog` stubbed. No dependency: Node's own test runner.
 
 ## Conventions
 

@@ -6,7 +6,7 @@ const WORKFLOWS = new URL("../.github/workflows/", import.meta.url);
 
 /**
  * Reads one named step of a workflow: its `if`, `shell`, `env` and `run`. It knows the layout this
- * repository writes, one key a line and `run: |`, and no other YAML.
+ * repository writes, one key a line and `run: |` or `run: >`, and no other YAML.
  */
 export function readStep(workflow, name) {
   const lines = readFileSync(new URL(workflow, WORKFLOWS), "utf8").split("\n");
@@ -18,12 +18,14 @@ export function readStep(workflow, name) {
 
   const step = { env: {} };
   let block;
+  let folded = false;
   for (const line of body) {
     const depth = line.search(/\S/) - indent;
     if (depth === 2 && !line.trim().startsWith("#")) {
       const [, key, value] = line.trim().match(/^([\w-]+):\s*(.*)$/);
       block = key;
-      step[key] = key === "env" ? {} : value === "|" ? "" : value;
+      folded ||= key === "run" && value === ">";
+      step[key] = key === "env" ? {} : value === "|" || value === ">" ? "" : value;
     } else if (block === "env" && depth === 4 && !line.trim().startsWith("#")) {
       const [, key, value] = line.trim().match(/^(\w+):\s*(.*)$/);
       step.env[key] = value;
@@ -31,7 +33,10 @@ export function readStep(workflow, name) {
       step.run += `${line.slice(indent + 4)}\n`;
     }
   }
-  assert.ok(step.run, `step "${name}" of ${workflow} has no \`run: |\` script`);
+  if (folded) {
+    step.run = step.run.trim().replaceAll("\n", " ");
+  }
+  assert.ok(step.run, `step "${name}" of ${workflow} has no \`run\` script`);
   return step;
 }
 
@@ -54,13 +59,11 @@ export function runsIn(step, contexts) {
 
 /** Runs the step's script in `cwd` with the shell GitHub picks for it. */
 export function runStep(step, { cwd, contexts, env }) {
-  const values = Object.entries(step.env).map(([key, value]) => [
-    key,
-    value.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => evaluate(expression, contexts) ?? ""),
-  ]);
+  const expand = (text) => text.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => evaluate(expression, contexts) ?? "");
+  const values = Object.entries(step.env).map(([key, value]) => [key, expand(value)]);
   // GitHub adds `pipefail` only when the step asks for `shell: bash`.
   const flags = step.shell === "bash" ? ["--noprofile", "--norc", "-eo", "pipefail"] : ["-e"];
-  const result = spawnSync("bash", [...flags, "-c", step.run], {
+  const result = spawnSync("bash", [...flags, "-c", expand(step.run)], {
     cwd,
     encoding: "utf8",
     env: { ...env, ...Object.fromEntries(values) },
