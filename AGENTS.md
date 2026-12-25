@@ -52,7 +52,7 @@ gh-actions-public/
 ### Security
 
 - **secrets-scan-on-pr** — Runs TruffleHog container against PR commits. Two-pass: first generates GitHub annotations, second fails on verified secrets and on `encountered errors during scan` in the log, an error that leaves TruffleHog's exit code at 0. Both run the image's TruffleHog (`--no-update`). Inputs: `trufflehog-version`, `extra-args`. Caller sets concurrency.
-- **secrets-scan-on-push** — Runs TruffleHog on push using `--since-commit`. Single-pass, with `--no-update`. A verified secret fails it, and so do commits TruffleHog cannot read, which it reports only in its log. Same inputs as PR variant.
+- **secrets-scan-on-push** — Runs TruffleHog on push using `--since-commit`, or `--branch=HEAD` over the whole history on the first push of a branch or tag. Single-pass, with `--no-update`. A verified secret fails it, and so do commits TruffleHog cannot read, which it reports only in its log. Same inputs as PR variant.
 
 ### Skill sync
 
