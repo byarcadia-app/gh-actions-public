@@ -9,6 +9,7 @@ This is the public counterpart to [`gh-actions`](https://github.com/byarcadia-ap
 | Workflow | Description |
 |---|---|
 | [quality-gate](#quality-gate) | One job that installs a pnpm repository and runs its gate, with an optional secret scan |
+| [acknowledgements](#acknowledgements) | Write a Consumer App's licence list and skills on a Dependabot npm bump, and run its gate on the commit |
 | [secrets-scan-on-pr](#secrets-scan-on-pr) | TruffleHog secret scan on pull requests |
 | [secrets-scan-on-push](#secrets-scan-on-push) | TruffleHog secret scan on push to main |
 | [sync-skill-to-hub](#sync-skill-to-hub) | Push a skill from source repo to hub via PR |
@@ -63,6 +64,69 @@ jobs:
       node-version: "24.19.0"
       fetch-depth: 0
       secrets-scan: true
+```
+
+---
+
+## acknowledgements
+
+For a Consumer App, an app built on [`foundation`](https://github.com/byarcadia-app/foundation). A dependency bump changes files the app's gate holds to `node_modules`: the licence list, `skills-lock.json` and the skills a Package pins. On a Dependabot npm pull request this writes them, commits them to the branch and runs the app's gate on that commit. When they already match, it commits nothing.
+
+Two jobs keep the write token away from the bumped packages. The first installs and runs them with a read-only token. The second installs nothing: it takes the files from the first, checks that they hold only what the bump may change, then commits, pushes and dispatches the gate.
+
+### Inputs
+
+| Name | Description | Required | Default |
+|------|-------------|----------|---------|
+| `node-version` | Exact Node version for `actions/setup-node` | yes | — |
+
+pnpm's version comes from `packageManager` in the caller's `package.json`.
+
+### Permissions
+
+The calling job grants these, since a called workflow cannot raise what its caller gives it. Only the second job gets them.
+
+| Permission | Used to |
+|------------|---------|
+| `contents: write` | push the commit to the pull request's branch |
+| `actions: write` | dispatch the gate, which a push by `GITHUB_TOKEN` does not start |
+| `statuses: write` | report the gate on the commit as pending, or as failed when the dispatch fails |
+
+### What the app holds
+
+- The scripts `acknowledgements`, which writes `assets/acknowledgements/licences.json`, and `skills:sync`, which writes `skills-lock.json`, `.agents/skills/` and `.claude/skills/`.
+- A `quality-gate.yaml` workflow with a `workflow_dispatch` trigger, which reports its verdict on the commit as the `Quality gate / Check` status.
+
+### Usage
+
+The caller keeps `on:`, `concurrency`, `permissions` and the job's `if`, and pins a release tag's commit SHA, which Dependabot's `github-actions` ecosystem moves. The workflow reads the pull request from the event, so `pull_request` is the only trigger it works with.
+
+```yaml
+name: Acknowledgements
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    name: Bump
+    # The actor, not the author: whoever pushes to the branch by hand writes the files by hand.
+    if: ${{ github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/') }}
+    permissions:
+      contents: write
+      actions: write
+      statuses: write
+    uses: byarcadia-app/gh-actions-public/.github/workflows/acknowledgements.yaml@<sha> # vX.Y.Z
+    with:
+      node-version: "24.22.1"
 ```
 
 ---

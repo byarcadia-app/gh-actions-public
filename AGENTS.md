@@ -10,7 +10,7 @@ actionlint    # Lint all workflows — must pass before merge
 
 ## Overview
 
-Public counterpart to `gh-actions` (private). Workflows that need to be callable from public repositories live here, since GitHub does not allow public repos to use reusable workflows from private repos. Callers of `quality-gate` pin a release tag's commit SHA; the other workflows are referenced as `uses: byarcadia-app/gh-actions-public/.github/workflows/<name>@main`.
+Public counterpart to `gh-actions` (private). Workflows that need to be callable from public repositories live here, since GitHub does not allow public repos to use reusable workflows from private repos. Callers of `quality-gate` and `acknowledgements` pin a release tag's commit SHA; the other workflows are referenced as `uses: byarcadia-app/gh-actions-public/.github/workflows/<name>@main`.
 
 ## Structure
 
@@ -20,6 +20,7 @@ gh-actions-public/
 │   ├── actionlint.yaml              # actionlint config (no self-hosted runners)
 │   ├── dependabot.yml               # weekly bumps of the pinned actions
 │   └── workflows/
+│       ├── acknowledgements.yaml     # Reusable: a Consumer App's licence list and skills on a bump
 │       ├── ci-actionlint.yaml        # CI: lints workflows on PR and push to main
 │       ├── ci-secrets-scan.yaml      # CI: runs both secrets scans on PR and push to main
 │       ├── quality-gate.yaml         # Reusable: one-job pnpm gate, optional secrets scan
@@ -37,6 +38,10 @@ gh-actions-public/
 ### Gate
 
 - **quality-gate** — One job, so a pull request bills one: checkout, an optional TruffleHog scan of the PR's base..head commits ahead of `pnpm install` (needs `fetch-depth: 0`; the tree is mounted read-only, and a scan that cannot read the repository fails the step), pnpm from `packageManager`, Node, `pnpm install --frozen-lockfile`, then the caller's `run`. Inputs: `node-version`, `run`, `fetch-depth`, `timeout-minutes`, `secrets-scan`, `trufflehog-version`. Caller sets `on:`, concurrency, permissions and the job `if`. Released by a `vX.Y.Z` tag on `main`; a change that breaks a caller is a new major.
+
+### Acknowledgements
+
+- **acknowledgements** — On a Dependabot npm pull request of a Consumer App, writes the licence list, `skills-lock.json` and the stack's skills, commits them to the branch and dispatches the app's `quality-gate.yaml` on that commit. Two jobs: `build` runs the bumped packages with a read-only token; `commit` holds the write token, runs no dependency and takes from the artifact only what the sync and the list own. Input: `node-version`. Caller sets `on: pull_request`, concurrency, the job `if`, and grants the job `contents`, `actions` and `statuses` write. Released like `quality-gate`.
 
 ### Security
 
