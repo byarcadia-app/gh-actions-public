@@ -138,7 +138,7 @@ jobs:
 
 ## secrets-scan-on-pr
 
-Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) against PR commits to detect verified secrets. Two-pass approach: first generates GitHub annotations, then fails the check if any verified secrets are found, or if TruffleHog logs `encountered errors during scan`, as when it finds no repository to read. A missing or damaged git object is not logged that way, and the check passes on it. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out.
+Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) against PR commits to detect verified secrets. It reads every commit between the pull request's base and head, whatever its date (`--branch`, with a `--since-commit` it works out), and one commit more. It takes that range from the pull request, so it runs on `pull_request`, and it fails on a fork's pull request under `pull_request_target`. After a merge of the default branch, commits of the default branch dated in between are read too, and a verified secret in one of them fails the scan. TruffleHog reads no diff of a merge commit, so it misses a secret that only a conflict resolution adds. Two-pass approach: first generates GitHub annotations, then fails the check if any verified secrets are found, or if TruffleHog logs `encountered errors during scan`, as when it finds no repository to read. A missing or damaged git object is not logged that way, and the check passes on it. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out. It also leaves out `--since-commit` and `--branch`, which the scan passes and TruffleHog refuses twice. With `--exclude-globs` there, a commit to stop at that touches only excluded files is not seen, and the scan reads the whole history.
 
 ### Inputs
 
@@ -168,7 +168,7 @@ jobs:
 
 ## secrets-scan-on-push
 
-Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) on push to scan only new commits (using `--since-commit`). The first push of a branch or tag has no previous commit, so it scans the whole history of what was pushed (`--branch=HEAD`). Fails if any verified secrets are found, or if TruffleHog cannot read the pushed commits, as after a force push. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out. It also leaves out `--branch`, which a first push passes and TruffleHog refuses twice.
+Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) on push to scan only new commits (using `--since-commit`). A pushed commit can be dated before the previous tip, as after a merge of the default branch. The scan then reads back past it, along with older commits dated in between, and a verified secret in one of those fails it. TruffleHog reads no diff of a merge commit, so it misses a secret that only a conflict resolution adds. The first push of a branch or tag has no previous commit, so it scans the whole history of what was pushed (`--branch=HEAD`). Fails if any verified secrets are found, or if TruffleHog cannot read the pushed commits, as after a force push. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out. It also leaves out `--branch`, which a first push passes and TruffleHog refuses twice. With `--exclude-globs` there, a commit to stop at that touches only excluded files is not seen, and the scan reads the whole history.
 
 ### Inputs
 
