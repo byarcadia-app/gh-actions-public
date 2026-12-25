@@ -136,7 +136,7 @@ jobs:
 
 ## secrets-scan-on-pr
 
-Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) against PR commits to detect verified secrets. Two-pass approach: first generates GitHub annotations, then fails the check if any verified secrets are found. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out.
+Runs [TruffleHog](https://github.com/trufflesecurity/trufflehog) against PR commits to detect verified secrets. Two-pass approach: first generates GitHub annotations, then fails the check if any verified secrets are found, or if TruffleHog logs `encountered errors during scan`, as when it finds no repository to read. A missing or damaged git object is not logged that way, and the check passes on it. TruffleHog stays at the image's version: `--no-update` is always passed, so `extra-args` leaves it out.
 
 ### Inputs
 

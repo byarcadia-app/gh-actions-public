@@ -9,6 +9,9 @@ const PUSH = readStep("secrets-scan-on-push.yaml", "Secret scanning");
 const PR = ["Secret scanning (PR annotations)", "Secret scanning (fail on verified secrets)"].map((name) =>
   readStep("secrets-scan-on-pr.yaml", name),
 );
+const [, PR_GATE] = PR;
+// The steps whose exit code decides the job; the PR annotations step is `continue-on-error`.
+const GATES = [PUSH, PR_GATE];
 const BEFORE = "1f5320e29ee1cf0ff1e3712e6b1298564edddca9";
 const CLEAN = 'info-0\ttrufflehog\tfinished scanning\t{"chunks": 10, "verified_secrets": 0}';
 const UNREADABLE = 'error\ttrufflehog\tencountered errors during scan\t{"errors": ["unable to resolve commit"]}';
@@ -50,24 +53,30 @@ test("the push scan reads the commits since the previous tip", (t) => {
   );
 });
 
-test("the push scan passes a clean log", (t) => {
-  const { status, output } = scan(t, PUSH);
+test("the push and PR scans pass a clean log", (t) => {
+  for (const step of GATES) {
+    const { status, output } = scan(t, step);
 
-  assert.equal(status, 0);
-  assert.match(output, /finished scanning/);
+    assert.equal(status, 0);
+    assert.match(output, /finished scanning/);
+  }
 });
 
-test("the push scan fails on a range TruffleHog cannot read", (t) => {
-  const { status, output } = scan(t, PUSH, { log: UNREADABLE });
+test("the push and PR scans fail when TruffleHog cannot read the repository", (t) => {
+  for (const step of GATES) {
+    const { status, output } = scan(t, step, { log: UNREADABLE });
 
-  assert.equal(status, 1);
-  assert.match(output, /::error::/);
+    assert.equal(status, 1);
+    assert.match(output, /::error::/);
+  }
 });
 
-test("the push scan fails on an unreadable range when extra-args ends with a newline", (t) => {
-  const { status } = scan(t, PUSH, { log: UNREADABLE, extraArgs: "--concurrency=1\n" });
+test("an unreadable repository fails the scans when extra-args ends with a newline", (t) => {
+  for (const step of GATES) {
+    const { status } = scan(t, step, { log: UNREADABLE, extraArgs: "--concurrency=1\n" });
 
-  assert.equal(status, 1);
+    assert.equal(status, 1);
+  }
 });
 
 test("a found secret fails every scan with TruffleHog's exit code", (t) => {
